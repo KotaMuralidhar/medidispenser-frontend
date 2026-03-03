@@ -1,213 +1,295 @@
-import React, { useState, useEffect } from "react";
-import BASE_URL from "./api";
+import React, { useState, useEffect, useCallback } from "react";
+import axios from "axios";
 import "./App.css";
 
+const API = "https://medidispenser-backend.onrender.com";
+
 function App() {
-  const [isLogin, setIsLogin] = useState(true);
+  const [token, setToken] = useState(localStorage.getItem("token") || "");
+  const [isRegistering, setIsRegistering] = useState(false);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const [deviceName, setDeviceName] = useState("");
+  const [devices, setDevices] = useState([]);
+
+  const [medicineName, setMedicineName] = useState("");
   const [medicineCount, setMedicineCount] = useState("");
 
-  const [user, setUser] = useState(null);
-  const [apiKey, setApiKey] = useState("");
+  const [morning, setMorning] = useState(false);
+  const [afternoon, setAfternoon] = useState(false);
+  const [night, setNight] = useState(false);
 
-  // =========================
-  // Keep User Logged In
-  // =========================
-  useEffect(() => {
-    const savedUser = localStorage.getItem("user");
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
-    }
-  }, []);
+  /* ================= AUTH ================= */
 
-  // =========================
-  // REGISTER
-  // =========================
   const register = async () => {
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+      await axios.post(`${API}/api/auth/register`, {
+        name,
+        email,
+        password,
       });
-
-      const data = await res.json();
-      alert(data.message);
-    } catch (error) {
-      alert("Error registering user");
+      alert("Registered ✅");
+      setIsRegistering(false);
+    } catch {
+      alert("Registration failed ❌");
     }
   };
 
-  // =========================
-  // LOGIN
-  // =========================
   const login = async () => {
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+      const res = await axios.post(`${API}/api/auth/login`, {
+        email,
+        password,
       });
-
-      const data = await res.json();
-
-      if (data.token) {
-        localStorage.setItem("token", data.token);
-        localStorage.setItem("user", JSON.stringify(data.user));
-        setUser(data.user);
-        alert("Login successful");
-      } else {
-        alert(data.message);
-      }
-    } catch (error) {
-      alert("Login failed");
+      localStorage.setItem("token", res.data.token);
+      setToken(res.data.token);
+    } catch {
+      alert("Login failed ❌");
     }
   };
 
-  // =========================
-  // LOGOUT
-  // =========================
   const logout = () => {
     localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    setUser(null);
+    setToken("");
+    setDevices([]);
   };
 
-  // =========================
-  // CREATE DEVICE
-  // =========================
+  /* ================= FETCH DEVICES ================= */
+
+  const fetchDevices = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await axios.get(`${API}/api/device/user`, {
+        headers: { Authorization: token },
+      });
+      setDevices(res.data);
+    } catch {
+      logout();
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (token) fetchDevices();
+  }, [token, fetchDevices]);
+
+  /* ================= CREATE DEVICE ================= */
+
   const createDevice = async () => {
-    try {
-      const res = await fetch(`${BASE_URL}/api/device/create`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user.id,
-          deviceName,
-        }),
-      });
+    if (!deviceName) return alert("Enter device name");
 
-      const data = await res.json();
+    await axios.post(
+      `${API}/api/device/create`,
+      { deviceName },
+      { headers: { Authorization: token } }
+    );
 
-      if (data.apiKey) {
-        setApiKey(data.apiKey);
-        alert("Device created successfully!");
-      } else {
-        alert(data.message);
-      }
-    } catch (error) {
-      alert("Error creating device");
-    }
+    setDeviceName("");
+    fetchDevices();
   };
 
-  // =========================
-  // UPDATE DEVICE (Simulate ESP)
-  // =========================
-  const updateDevice = async () => {
-    try {
-      const res = await fetch(`${BASE_URL}/api/device/update`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          medicineCount: Number(medicineCount),
-        }),
-      });
+  /* ================= ADD MEDICINE ================= */
 
-      const data = await res.json();
-      alert(data.message);
-    } catch (error) {
-      alert("Error updating device");
-    }
+  const addMedicine = async (deviceId) => {
+    if (!medicineName || !medicineCount)
+      return alert("Enter medicine details");
+
+    await axios.post(
+      `${API}/api/device/add-medicine/${deviceId}`,
+      {
+        name: medicineName,
+        count: Number(medicineCount),
+        schedule: { morning, afternoon, night },
+      },
+      { headers: { Authorization: token } }
+    );
+
+    setMedicineName("");
+    setMedicineCount("");
+    setMorning(false);
+    setAfternoon(false);
+    setNight(false);
+
+    fetchDevices();
   };
 
-  // =========================
-  // AUTH SCREEN
-  // =========================
-  if (!user) {
+  /* ================= DECREMENT MEDICINE ================= */
+
+  const takePill = async (apiKey, medName) => {
+    await axios.post(
+      `${API}/api/device/decrement`,
+      { name: medName },
+      { headers: { "x-api-key": apiKey } }
+    );
+
+    fetchDevices();
+  };
+
+  /* ================= AUTH SCREEN ================= */
+
+  if (!token) {
     return (
-      <div style={{ padding: 40 }}>
-        <h2>MediDispenser</h2>
+      <div className="container">
+        <h2>{isRegistering ? "Register" : "Login"}</h2>
 
-        {!isLogin && (
-          <>
-            <input
-              placeholder="Name"
-              onChange={(e) => setName(e.target.value)}
-            />
-            <br /><br />
-          </>
+        {isRegistering && (
+          <input placeholder="Name" onChange={(e) => setName(e.target.value)} />
         )}
 
+        <input placeholder="Email" onChange={(e) => setEmail(e.target.value)} />
         <input
-          placeholder="Email"
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <br /><br />
-
-        <input
-          placeholder="Password"
           type="password"
+          placeholder="Password"
           onChange={(e) => setPassword(e.target.value)}
         />
-        <br /><br />
 
-        {isLogin ? (
-          <button onClick={login}>Login</button>
+        {isRegistering ? (
+          <>
+            <button onClick={register}>Register</button>
+            <p onClick={() => setIsRegistering(false)}>Login instead</p>
+          </>
         ) : (
-          <button onClick={register}>Register</button>
+          <>
+            <button onClick={login}>Login</button>
+            <p onClick={() => setIsRegistering(true)}>Create account</p>
+          </>
         )}
-
-        <br /><br />
-
-        <button onClick={() => setIsLogin(!isLogin)}>
-          Switch to {isLogin ? "Register" : "Login"}
-        </button>
       </div>
     );
   }
 
-  // =========================
-  // DASHBOARD
-  // =========================
+  /* ================= DASHBOARD ================= */
+
   return (
-    <div style={{ padding: 40 }}>
-      <h2>Welcome, {user.name}</h2>
+    <div className="container">
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <h2>Your Devices</h2>
+        <button
+          onClick={logout}
+          style={{ background: "red", color: "white" }}
+        >
+          Logout
+        </button>
+      </div>
 
-      <button onClick={logout}>Logout</button>
+      <div className="create-box">
+        <input
+          placeholder="Device Name"
+          value={deviceName}
+          onChange={(e) => setDeviceName(e.target.value)}
+        />
+        <button
+          onClick={createDevice}
+          style={{ background: "#4CAF50", color: "white" }}
+        >
+          Create Device
+        </button>
+      </div>
 
-      <hr />
+      <div className="device-grid">
+        {devices.map((device) => (
+          <div key={device._id} className="device-card">
+            <h3>{device.deviceName}</h3>
 
-      <h3>Create Device</h3>
-      <input
-        placeholder="Device Name"
-        onChange={(e) => setDeviceName(e.target.value)}
-      />
-      <br /><br />
-      <button onClick={createDevice}>Create Device</button>
+            <h4>Add Medicine</h4>
+            <input
+              placeholder="Medicine Name"
+              value={medicineName}
+              onChange={(e) => setMedicineName(e.target.value)}
+            />
+            <input
+              type="number"
+              placeholder="Count"
+              value={medicineCount}
+              onChange={(e) => setMedicineCount(e.target.value)}
+            />
 
-      {apiKey && (
-        <>
-          <p><strong>API Key:</strong> {apiKey}</p>
+            <div style={{ marginBottom: "10px" }}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={morning}
+                  onChange={() => setMorning(!morning)}
+                />
+                Morning
+              </label>{" "}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={afternoon}
+                  onChange={() => setAfternoon(!afternoon)}
+                />
+                Afternoon
+              </label>{" "}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={night}
+                  onChange={() => setNight(!night)}
+                />
+                Night
+              </label>
+            </div>
 
-          <hr />
+            <button
+              onClick={() => addMedicine(device._id)}
+              style={{ background: "#2196F3", color: "white" }}
+            >
+              Add Medicine
+            </button>
 
-          <h3>Update Medicine Count (Simulate ESP)</h3>
-          <input
-            placeholder="Medicine Count"
-            onChange={(e) => setMedicineCount(e.target.value)}
-          />
-          <br /><br />
-          <button onClick={updateDevice}>Update Device</button>
-        </>
-      )}
+            <hr />
+
+            <h4>Medicines</h4>
+
+            {device.medicines?.map((med, index) => (
+              <div key={index} style={{ marginBottom: "15px" }}>
+                <strong>{med.name}</strong>
+
+                <p>
+                  Count:{" "}
+                  <span
+                    className={
+                      med.count <= 5
+                        ? "warning"
+                        : med.count <= 15
+                        ? "medium"
+                        : "good"
+                    }
+                  >
+                    {med.count}
+                  </span>
+                </p>
+
+                <div>
+                  {med.schedule.morning && (
+                    <span className="badge">🌅 Morning </span>
+                  )}
+                  {med.schedule.afternoon && (
+                    <span className="badge">☀ Afternoon </span>
+                  )}
+                  {med.schedule.night && (
+                    <span className="badge">🌙 Night </span>
+                  )}
+                </div>
+
+                <button
+                  onClick={() => takePill(device.apiKey, med.name)}
+                  style={{
+                    background: "#673ab7",
+                    color: "white",
+                    marginTop: "5px",
+                  }}
+                >
+                  Take Pill
+                </button>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
