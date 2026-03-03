@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>MediDispenser Dashboard</title>
+</head>
+<body>
+
+  <h2>Create Device</h2>
+  <input id="deviceName" placeholder="Device Name">
+  <button onclick="createDevice()">Create</button>
+  <p id="apiKeyDisplay"></p>
+
+  <hr>
+
+  <h2>Update Medicine Count</h2>
+  <input id="apiKeyInput" placeholder="API Key">
+  <input id="medicineCount" type="number" placeholder="Medicine Count">
+  <button onclick="updateDevice()">Update</button>
+
+  <hr>
+
+  <h2>View Device Info</h2>
+  <input id="viewApiKey" placeholder="API Key">
+  <button onclick="getDevice()">Get Device</button>
+  <pre id="deviceData"></pre>
+
+<script>
+
+const BASE_URL = "https://medidispenser-backend.onrender.com";
+
+// Create device
+async function createDevice() {
+  const deviceName = document.getElementById("deviceName").value;
+
+  const response = await fetch(BASE_URL + "/api/device/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deviceName })
+  });
+
+  const data = await response.json();
+  document.getElementById("apiKeyDisplay").innerText =
+    "API Key: " + data.apiKey;
+}
+
+// Update device
+async function updateDevice() {
+  const apiKey = document.getElementById("apiKeyInput").value;
+  const medicineCount = document.getElementById("medicineCount").value;
+
+  await fetch(BASE_URL + "/api/device/update", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey
+    },
+    body: JSON.stringify({ medicineCount: Number(medicineCount) })
+  });
+
+  alert("Updated Successfully!");
+}
+
+// Get device info
+async function getDevice() {
+  const apiKey = document.getElementById("viewApiKey").value;
+
+  const response = await fetch(BASE_URL + "/api/device", {
+    method: "GET",
+    headers: {
+      "x-api-key": apiKey
+    }
+  });
+
+  const data = await response.json();
+  document.getElementById("deviceData").innerText =
+    JSON.stringify(data, null, 2);
+}
+
+</script>
+
+</body>
+</html>
